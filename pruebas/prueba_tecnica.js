@@ -19,6 +19,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const entrar = async (p, rol, alias) => {
     if (rol === 'moto') await p.click('label:has(input[value=moto]) span');
     await p.fill('input[name=alias]', alias); await p.click('#f-entrada button[type=submit]'); await p.waitForSelector('#v-app:not([hidden])');
+    if (rol !== 'moto' && await p.isVisible('#abrir-nueva')) await p.click('#abrir-nueva');
   };
   const publicar = async (p, zona, ref, listo = 'no') => {
     await p.fill('input[name=zona]', zona); await p.fill('input[name=ref]', ref); await p.selectOption('select[name=listo]', listo);
@@ -97,7 +98,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   // Caso E8: seguimiento del cliente en un dispositivo nuevo
   const cli = await b.newContext(vp); const pc = await cli.newPage(); await pc.goto(`${URL}${URL.includes('?') ? '&' : '?'}s=${ids[0]}`);
   await pc.waitForSelector('.pasos li.hecho'); const hechos = await pc.locator('.pasos li.hecho').count(); await shot(pc, '08_seguimiento');
-  caso('E8', 'Cliente abre el enlace de seguimiento', '4 pasos marcados para una entrega completa', `${hechos} pasos`, hechos === 4);
+  const totalPasos = await pc.locator('.pasos li').count();
+  caso('E8', 'Cliente abre el enlace de seguimiento', 'Todos los pasos marcados para una entrega completa', `${hechos} de ${totalPasos} pasos`, hechos === totalPasos && hechos > 0);
 
   // Registro y exportación
   await comA.click('[data-tab=registro]'); await wait(800); await shot(comA, '09_registro');

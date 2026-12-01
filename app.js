@@ -3,7 +3,7 @@
 // Persistencia: Firebase Firestore si config.js trae credenciales; si no, modo local (localStorage) solo para pruebas.
 import { CONFIG } from './config.js';
 
-const VERSION = 'v1.1';
+const VERSION = 'v1.2';
 const $ = (s, el = document) => el.querySelector(s);
 const ESTADOS = { publicada: 'Publicada', aceptada: 'Aceptada', recogida: 'Recogida', entregada: 'Entregada', cancelada: 'Cancelada' };
 const EVENTOS = { creada: 'Solicitud creada', aceptada: 'Aceptada por motomandado', listo: 'Pedido listo para recoger', recogida: 'Recogida por motomandado', entregada: 'Entregada', cancelada: 'Cancelada', incidencia: 'Incidencia reportada' };
@@ -69,7 +69,7 @@ class FirebaseStore {
 function ev(id, tipo, alias, demo) { return { ts: new Date().toISOString(), solicitud: id, evento: tipo, alias, demo: !!demo, version: VERSION }; }
 
 // ---------- Estado de la interfaz ----------
-let store, usuario = null, sols = [], evs = [], tab = 'trabajo';
+let store, usuario = null, sols = [], evs = [], tab = 'trabajo', formAbierto = false;
 try { usuario = JSON.parse(sessionStorage.getItem('motomandados_usuario')); } catch { usuario = null; }
 
 const ico = (n, cls = '') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -103,37 +103,47 @@ function vista() {
   if (!usuario) return;
   const com = usuario.rol === 'comercio';
   $('#quien').textContent = usuario.alias;
-  $('#rol-txt').textContent = com ? 'Comercio' : 'Motomandado';
+  $('#rol-txt').textContent = com ? 'Comercio' : 'Repartidor';
   $('#avatar').innerHTML = ico(com ? 'store' : 'moto');
-  $('#tab1-txt').textContent = com ? 'Mis entregas' : 'Entregas';
-  $('#f-nueva').hidden = !com;
+  $('#titulo').textContent = com ? 'Mis entregas' : 'Servicios disponibles';
+  $('#subtitulo').textContent = com ? 'Coordinación local de entregas' : 'Solicitudes publicadas por los comercios';
+  $('#loc').hidden = com;
+  $('#abrir-nueva').hidden = !com || formAbierto;
+  $('#f-nueva').hidden = !com || !formAbierto;
   document.querySelectorAll('.tabbar button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $('#t-trabajo').hidden = tab !== 'trabajo'; $('#t-registro').hidden = tab !== 'registro';
   pintarLista(); pintarRegistro();
 }
 
+const CHIP = { publicada: ['Buscando repartidor', ''], aceptada: ['Repartidor asignado', ''], recogida: ['En camino', ''], entregada: ['Entregado', 'green'], cancelada: ['Cancelada', 'red'] };
+const fila = (icono, etiqueta, valor) => `<div class="rowi">${ico(icono)}<div><small>${etiqueta}</small><span>${valor}</span></div></div>`;
+
 function tarjeta(s) {
   const com = usuario.rol === 'comercio';
-  const acc = acciones(s).map(([k, t, cls]) => `<button class="btn sm ${cls || ''}" data-acc="${k}" data-id="${s.id}">${t}</button>`).join('');
+  const acc = acciones(s).map(([k, t, cls]) => `<button class="btn ${cls || 'outline'}" data-acc="${k}" data-id="${s.id}">${t}</button>`);
   const link = `${location.origin}${location.pathname}?s=${s.id}`;
   const abierta = !['entregada', 'cancelada'].includes(s.estado);
-  const pasos = [['Publicada', s.creado], ['Aceptada', s.aceptadoEn], ['Recogida', s.recogidoEn], ['Entregada', s.entregadoEn]];
-  return `<article class="sol st-${s.estado}">
-    <div class="sol-top"><span class="sid">#${esc(s.id)}</span><span class="chips">${s.demo ? '<span class="chip demo">DEMO</span>' : ''}<span class="chip ${s.estado}">${ESTADOS[s.estado]}</span></span></div>
-    <h3>${ico('pin')}${esc(s.zona)}</h3>
-    <p class="sol-meta"><span>${esc(s.ref)}</span><span>Tarifa <b>$${s.tarifa}</b></span><span>${com ? (s.moto ? `Lo lleva <b>${esc(s.moto)}</b>` : 'Sin motomandado aún') : `De <b>${esc(s.comercio)}</b>`}</span></p>
-    ${s.estado === 'publicada' ? `<div class="esperando">${ico('clock')}Publicada ${hace(s.creado)}</div>` : ''}
-    ${abierta ? `<div class="ready ${s.listoEn ? 'si' : 'no'}">${s.listoEn ? '✓ Pedido listo para recoger' : 'El pedido todavía no está listo'}</div>` : ''}
-    ${s.estado !== 'cancelada' ? `<ol class="steps">${pasos.map(([t, v]) => `<li class="${v ? 'done' : ''}">${t}${v ? `<time>${hora(v)}</time>` : ''}</li>`).join('')}</ol>` : ''}
-    ${s.aceptadoEn ? `<p class="muted">Asignada en ${min(s.creado, s.aceptadoEn)} min</p>` : ''}
+  const [txt, cls] = CHIP[s.estado];
+  const listo = abierta ? (s.listoEn ? '<span class="chip green">Pedido listo</span>' : '<span class="chip amber">Aún no está listo</span>') : '';
+  const tiempos = [`Creada ${hora(s.creado)}`, s.aceptadoEn && `Aceptada ${hora(s.aceptadoEn)} (${min(s.creado, s.aceptadoEn)} min)`, s.recogidoEn && `Recogida ${hora(s.recogidoEn)}`, s.entregadoEn && `Entregada ${hora(s.entregadoEn)}`].filter(Boolean);
+  return `<article class="sol">
+    <div class="sol-top"><h3>Servicio #${esc(s.id.slice(6))}</h3><span class="chips">${s.demo ? '<span class="chip demo">DEMO</span>' : ''}<span class="chip ${cls}">${txt}</span></span></div>
+    ${abierta ? `<div class="sol-top"><span>${listo}</span><span class="precio">Tarifa $${s.tarifa}</span></div>` : ''}
+    <div class="rows">
+      ${fila('store', 'Recolección', esc(s.comercio))}
+      ${fila('pin', 'Entrega', esc(s.zona))}
+      ${fila('box', 'Referencias', esc(s.ref))}
+      ${s.moto ? fila('moto', 'Repartidor asignado', esc(s.moto)) : s.estado === 'publicada' ? fila('clock', 'Publicada', hace(s.creado)) : ''}
+    </div>
+    <div class="times">${tiempos.map(t => `<span>${t}</span>`).join('')}</div>
     ${s.incidencia ? `<div class="incid">Incidencia: ${esc(s.incidencia)}</div>` : ''}
-    ${acc ? `<div class="acc">${acc}</div>` : ''}
-    ${com && s.estado !== 'cancelada' ? `<div class="sol-foot"><a href="${link}" target="_blank" rel="noopener">${ico('link')}Seguimiento del cliente</a><button class="btn ghost sm" data-copiar="${link}">Copiar enlace</button></div>` : ''}
+    ${acc.length ? `<div class="${acc.length > 1 ? 'acc2' : 'acc'}">${acc.join('')}</div>` : ''}
+    ${com && s.estado !== 'cancelada' ? `<div class="acc2"><a class="btn outline sm" href="${link}" target="_blank" rel="noopener">${ico('share')}Ver seguimiento</a><button class="btn outline sm" data-copiar="${link}">Copiar enlace</button></div>` : ''}
   </article>`;
 }
 
 function grupo(titulo, lista, vacio) {
-  return `<div class="sec-h"><h2>${titulo}</h2><span class="count">${lista.length}</span></div>` +
+  return `<div class="sec-h"><h2>${titulo}</h2><span>${lista.length} ${lista.length === 1 ? 'servicio' : 'servicios'}</span></div>` +
     (lista.length ? lista.map(tarjeta).join('') : `<div class="vacio">${ico('moto')}${vacio}</div>`);
 }
 
@@ -143,25 +153,26 @@ function pintarLista() {
     const mias = sols.filter(s => s.comercio === usuario.alias).sort(ord);
     const curso = mias.filter(s => !['entregada', 'cancelada'].includes(s.estado));
     const cerr = mias.filter(s => ['entregada', 'cancelada'].includes(s.estado));
-    $('#lista').innerHTML = grupo('En curso', curso, 'No tienes entregas en curso. Publica una arriba.') + (cerr.length ? grupo('Terminadas', cerr, '') : '');
+    $('#lista').innerHTML = grupo('Entregas en curso', curso, 'No tienes entregas en curso.') + (cerr.length ? grupo('Entregas recientes', cerr, '') : '');
   } else {
     const disp = sols.filter(s => s.estado === 'publicada').sort(ord);
+    $('#loc-txt').textContent = `Huejutla de Reyes · ${disp.length} ${disp.length === 1 ? 'servicio disponible' : 'servicios disponibles'}`;
     const mias = sols.filter(s => s.moto === usuario.alias && s.estado !== 'publicada').sort(ord);
-    $('#lista').innerHTML = grupo('Disponibles', disp, 'No hay entregas disponibles. Esta lista se actualiza sola.') + grupo('Mis entregas', mias, 'Aún no has tomado entregas.');
+    $('#lista').innerHTML = grupo('Disponibles', disp, 'No hay servicios disponibles. Esta lista se actualiza sola.') + grupo('Mis servicios', mias, 'Aún no has aceptado servicios.');
   }
 }
 
 function acciones(s) {
   const a = [];
   if (usuario.rol === 'comercio') {
-    if (!s.listoEn && ['publicada', 'aceptada'].includes(s.estado)) a.push(['listo', 'Pedido listo', 'primary']);
-    if (s.estado === 'publicada') a.push(['cancelar', 'Cancelar', 'ghost']);
-    if (['aceptada', 'recogida'].includes(s.estado)) a.push(['incidencia', 'Reportar incidencia', 'ghost']);
+    if (!s.listoEn && ['publicada', 'aceptada'].includes(s.estado)) a.push(['listo', 'Pedido listo', 'dark']);
+    if (s.estado === 'publicada') a.push(['cancelar', 'Cancelar']);
+    if (['aceptada', 'recogida'].includes(s.estado)) a.push(['incidencia', 'Reportar incidencia']);
   } else {
-    if (s.estado === 'publicada') a.push(['aceptar', 'Aceptar entrega', 'primary']);
-    if (s.estado === 'aceptada' && s.moto === usuario.alias) a.push(['recoger', 'Ya lo recogí', 'dark']);
-    if (s.estado === 'recogida' && s.moto === usuario.alias) a.push(['entregar', 'Entregado', 'ok']);
-    if (['aceptada', 'recogida'].includes(s.estado) && s.moto === usuario.alias) a.push(['incidencia', 'Incidencia', 'ghost']);
+    if (s.estado === 'publicada') a.push(['aceptar', 'Aceptar entrega', 'dark']);
+    if (s.estado === 'aceptada' && s.moto === usuario.alias) a.push(['recoger', 'Marcar como recogido', 'dark']);
+    if (s.estado === 'recogida' && s.moto === usuario.alias) a.push(['entregar', 'Marcar como entregado', 'dark']);
+    if (['aceptada', 'recogida'].includes(s.estado) && s.moto === usuario.alias) a.push(['incidencia', 'Incidencia']);
   }
   return a;
 }
@@ -200,12 +211,19 @@ function pintarRegistro() {
 
 function pintarSeguimiento(id) {
   const s = sols.find(x => x.id === id);
-  if (!s) { $('#seg').innerHTML = `<div class="track"><p class="kicker">Seguimiento</p><h1>Buscando tu entrega…</h1><p>Si no aparece en unos segundos, revisa que el enlace esté completo.</p></div>`; return; }
-  const titulos = { publicada: 'Buscando motomandado', aceptada: 'Tu pedido ya tiene motomandado', recogida: 'Tu pedido va en camino', entregada: 'Pedido entregado', cancelada: 'Entrega cancelada' };
-  const pasos = [['Entrega solicitada por el comercio', s.creado], ['Motomandado asignado', s.aceptadoEn], ['Pedido recogido', s.recogidoEn], ['Entregado', s.entregadoEn]];
-  $('#seg').innerHTML = `<div class="track"><p class="kicker">Seguimiento · ${esc(s.zona)}${s.demo ? ' · DEMO' : ''}</p><h1>${titulos[s.estado]}</h1><p>Entrega #${esc(s.id)}</p></div>
-    <div class="card"><ol class="pasos">${pasos.map(([t, v]) => `<li class="${v ? 'hecho' : ''}"><span>${t}</span>${v ? `<time>${hora(v)}</time>` : '<span></span>'}</li>`).join('')}</ol>
-    <p class="muted">Esta página se actualiza sola y no muestra datos personales.</p></div>`;
+  const head = t => `<div class="screen-h"><h1>Seguimiento</h1><p>${t}</p></div>`;
+  if (!s) { $('#seg').innerHTML = head(`Entrega #${esc(id)}`) + '<p class="muted">Buscando tu entrega… Si no aparece en unos segundos, revisa que el enlace esté completo.</p>'; return; }
+  const [txt, cls] = CHIP[s.estado];
+  const pasos = [['Solicitud creada', s.creado], ['Pedido listo para recoger', s.listoEn], ['Repartidor asignado', s.aceptadoEn], ['Pedido recogido · en camino', s.recogidoEn], ['Entregado', s.entregadoEn]];
+  const ult = pasos.reduce((k, p, i) => p[1] ? i : k, -1);
+  $('#seg').innerHTML = head(`Entrega #${esc(s.id)} · ${esc(s.zona)}${s.demo ? ' · DEMO' : ''}`) + `
+    <div class="box estado">
+      <div class="estado-top"><div><small>Estado actual</small><b>${txt}</b></div><span class="chip ${cls}">${txt}</span></div>
+      ${s.moto ? `<div class="asignado"><span class="avatar">${ico('moto')}</span><div><small>Repartidor asignado</small><b>${esc(s.moto)}</b></div></div>` : ''}
+    </div>
+    <p class="prog-h">Progreso de la entrega</p>
+    <ol class="pasos">${pasos.map(([t, v], i) => `<li class="${v ? 'hecho' : ''}${i === ult ? ' actual' : ''}"><span class="dot">${v ? ico('check') : i + 1}</span><span>${t}</span>${v ? `<time>${hora(v)}</time>` : '<span></span>'}</li>`).join('')}</ol>
+    <p class="muted">Esta página se actualiza sola. Por privacidad no se muestran datos personales.</p>`;
 }
 
 // ---------- CSV ----------
@@ -243,6 +261,11 @@ $('#f-entrada').addEventListener('submit', e => {
 $('#salir').addEventListener('click', () => { usuario = null; try { sessionStorage.removeItem('motomandados_usuario'); } catch {} vista(); });
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; vista(); scrollTo(0, 0); }));
 
+// Descripción del rol y abrir/cerrar el formulario de nueva entrega
+document.querySelectorAll('input[name=rol]').forEach(r => r.addEventListener('change', () => { $('#rol-desc').textContent = r.value === 'moto' ? 'Ve los servicios disponibles, acéptalos y actualiza su estado.' : 'Publica entregas de tu negocio y sigue su avance.'; }));
+$('#abrir-nueva').addEventListener('click', () => { formAbierto = true; vista(); $('#f-nueva').elements.zona.focus(); });
+$('#cerrar-nueva').addEventListener('click', () => { formAbierto = false; vista(); });
+
 // Tarifas rápidas
 const fn = $('#f-nueva');
 const marcarTarifa = () => fn.querySelectorAll('.quick button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === fn.elements.tarifa.value));
@@ -261,7 +284,7 @@ fn.addEventListener('submit', async e => {
   const now = new Date().toISOString();
   const s = { id: nuevoId(), comercio: usuario.alias, zona: f.elements.zona.value.trim(), ref: f.elements.ref.value.trim(), tarifa: Number(f.elements.tarifa.value), estado: 'publicada', creado: now, listoEn: f.elements.listo.value === 'si' ? now : null, demo: esDemo(usuario.alias), version: VERSION };
   const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
-  try { await store.crear(s); f.reset(); f.elements.tarifa.value = 40; marcarTarifa(); toast('Entrega publicada. Los motomandados ya la ven.'); }
+  try { await store.crear(s); f.reset(); f.elements.tarifa.value = 40; marcarTarifa(); toast('Entrega publicada. Los repartidores ya la ven.'); }
   catch (err) { toast('No se pudo publicar: ' + err.message, true); }
   finally { btn.disabled = false; }
 });
