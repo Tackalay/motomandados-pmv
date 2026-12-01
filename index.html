@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Motomandados Huejutla · PMV</title>
+<meta name="description" content="PMV de coordinación de motomandados para pequeños comercios de Huejutla. Integradora, Grupo A, Bina 04.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <span class="tag">PMV v1.0 · Integradora · Bina 04</span>
+    <h1>Motomandados Huejutla</h1>
+    <p>El comercio publica una entrega, un motomandado disponible la acepta y ambos actualizan los estados. Cada paso queda registrado con su hora.</p>
+    <div id="modo" class="modo" role="status"></div>
+  </header>
+
+  <!-- Pantalla de entrada: elegir rol e identificarse con un alias -->
+  <section id="v-entrada" class="panel" hidden>
+    <h2>¿Quién eres?</h2>
+    <p class="meta">Usa un alias o código, no tu nombre completo ni tu teléfono.</p>
+    <form id="f-entrada" class="form" novalidate>
+      <fieldset class="roles">
+        <legend class="sr">Rol</legend>
+        <label><input type="radio" name="rol" value="comercio" checked> <span>Soy comercio</span></label>
+        <label><input type="radio" name="rol" value="moto"> <span>Soy motomandado</span></label>
+      </fieldset>
+      <label>Alias o código
+        <input name="alias" maxlength="24" autocomplete="off" placeholder="Ej. COM-05 o REP-01" required>
+      </label>
+      <p class="err" data-err="alias"></p>
+      <button class="btn primary" type="submit">Entrar</button>
+    </form>
+    <details class="ayuda">
+      <summary>Ruta de demostración para el docente</summary>
+      <ol>
+        <li>Entra como <b>comercio</b> con el alias <code>DEMO-COM</code> y publica una solicitud.</li>
+        <li>Abre esta misma URL en otra ventana o teléfono, entra como <b>motomandado</b> con <code>DEMO-REP</code> y acepta la solicitud.</li>
+        <li>Como comercio marca <b>Pedido listo</b>; como motomandado marca <b>Recogido</b> y <b>Entregado</b>.</li>
+        <li>Abre el enlace de seguimiento del cliente y revisa la pestaña <b>Registro</b>; descarga el CSV.</li>
+      </ol>
+      <p class="meta">Los alias que empiezan con DEMO se marcan como datos de demostración y no cuentan para el experimento.</p>
+    </details>
+  </section>
+
+  <!-- App principal -->
+  <section id="v-app" hidden>
+    <div class="bar">
+      <div><b id="quien"></b> <span class="meta" id="rol-txt"></span></div>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="trabajo" aria-selected="true">Solicitudes</button>
+        <button role="tab" data-tab="registro" aria-selected="false">Registro</button>
+      </nav>
+      <button class="btn ghost sm" id="salir">Salir</button>
+    </div>
+
+    <div id="t-trabajo">
+      <form id="f-nueva" class="panel form" novalidate hidden>
+        <h2>Nueva solicitud de entrega</h2>
+        <label>Colonia o zona de entrega
+          <input name="zona" maxlength="40" placeholder="Ej. Col. Tahuizán" required>
+        </label>
+        <p class="err" data-err="zona"></p>
+        <label>Referencia del pedido (sin datos del cliente)
+          <input name="ref" maxlength="60" placeholder="Ej. Bolsa azul, 2 cajas" required>
+        </label>
+        <p class="err" data-err="ref"></p>
+        <div class="dos">
+          <label>Tarifa al repartidor ($)
+            <input name="tarifa" type="number" inputmode="numeric" min="20" max="300" step="1" value="40" required>
+          </label>
+          <label>¿El pedido ya está listo?
+            <select name="listo"><option value="no">Todavía no</option><option value="si">Sí, listo para recoger</option></select>
+          </label>
+        </div>
+        <p class="err" data-err="tarifa"></p>
+        <button class="btn primary" type="submit">Publicar solicitud</button>
+      </form>
+
+      <div class="lista-h"><h2 id="lista-t">Solicitudes</h2><span class="meta" id="lista-n"></span></div>
+      <div id="lista" class="lista"></div>
+    </div>
+
+    <div id="t-registro" hidden>
+      <div class="panel">
+        <div class="row">
+          <h2>Registro de eventos</h2>
+          <div class="acciones">
+            <button class="btn sm" id="csv-sol">CSV solicitudes</button>
+            <button class="btn sm" id="csv-ev">CSV eventos</button>
+          </div>
+        </div>
+        <p class="meta">Cada cambio de estado se guarda con fecha, hora y alias. Las horas se usan para medir el tiempo de asignación.</p>
+        <div class="tabla-wrap"><table class="tabla"><thead><tr><th>Hora</th><th>Solicitud</th><th>Evento</th><th>Alias</th></tr></thead><tbody id="ev"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Seguimiento para el cliente final (?s=ID) -->
+  <section id="v-seg" class="panel" hidden>
+    <h2>Seguimiento de tu entrega</h2>
+    <div id="seg"></div>
+  </section>
+
+  <div id="toast" class="toast" role="alert" hidden></div>
+  <footer class="pie meta">Universidad Tecnológica de la Huasteca Hidalguense · Integradora · Grupo A · Bina 04 · <span id="ver"></span></footer>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

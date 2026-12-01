@@ -1,0 +1,21 @@
+rules_version = '2';
+// Reglas del PMV: cualquiera puede leer y crear; solo se permiten los campos y transiciones del recorrido.
+// No se permite borrar. Válido para una prueba acotada con datos sin información personal.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /solicitudes/{id} {
+      allow read: if true;
+      allow create: if request.resource.data.estado == 'publicada'
+        && request.resource.data.zona is string && request.resource.data.zona.size() <= 40
+        && request.resource.data.ref is string && request.resource.data.ref.size() <= 60
+        && request.resource.data.tarifa is int && request.resource.data.tarifa >= 20 && request.resource.data.tarifa <= 300;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['estado','moto','aceptadoEn','listoEn','recogidoEn','entregadoEn','canceladoEn','incidencia']);
+      allow delete: if false;
+    }
+    match /eventos/{id} {
+      allow read, create: if true;
+      allow update, delete: if false;
+    }
+  }
+}
