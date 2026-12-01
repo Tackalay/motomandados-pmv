@@ -3,7 +3,7 @@
 // Persistencia: Firebase Firestore si config.js trae credenciales; si no, modo local (localStorage) solo para pruebas.
 import { CONFIG } from './config.js';
 
-const VERSION = 'v1.0';
+const VERSION = 'v1.1';
 const $ = (s, el = document) => el.querySelector(s);
 const ESTADOS = { publicada: 'Publicada', aceptada: 'Aceptada', recogida: 'Recogida', entregada: 'Entregada', cancelada: 'Cancelada' };
 const EVENTOS = { creada: 'Solicitud creada', aceptada: 'Aceptada por motomandado', listo: 'Pedido listo para recoger', recogida: 'Recogida por motomandado', entregada: 'Entregada', cancelada: 'Cancelada', incidencia: 'Incidencia reportada' };
@@ -72,6 +72,7 @@ function ev(id, tipo, alias, demo) { return { ts: new Date().toISOString(), soli
 let store, usuario = null, sols = [], evs = [], tab = 'trabajo';
 try { usuario = JSON.parse(sessionStorage.getItem('motomandados_usuario')); } catch { usuario = null; }
 
+const ico = (n, cls = '') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 function toast(t, bad = false) {
   const el = $('#toast'); el.textContent = t; el.className = 'toast' + (bad ? ' bad' : ''); el.hidden = false;
   clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, bad ? 6000 : 3000);
@@ -81,57 +82,86 @@ const fechaHora = iso => new Date(iso).toLocaleString('es-MX', { day: '2-digit',
 const min = (a, b) => (a && b) ? Math.round((new Date(b) - new Date(a)) / 6000) / 10 : null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const esDemo = a => /^DEMO/i.test(a);
+const hace = iso => { const m = Math.floor((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'hace menos de un minuto' : m === 1 ? 'hace 1 minuto' : m < 60 ? `hace ${m} minutos` : `hace ${Math.floor(m / 60)} h`; };
+
+// Diálogo propio (sustituye confirm/prompt del navegador)
+function dialogo({ titulo, texto, pedirTexto = false, ok = 'Confirmar' }) {
+  const d = $('#dlg');
+  $('#dlg-t').textContent = titulo; $('#dlg-p').textContent = texto; $('#dlg-ok').textContent = ok;
+  const ta = $('#dlg-txt'); ta.hidden = !pedirTexto; ta.value = '';
+  return new Promise(res => {
+    d.addEventListener('close', () => res(d.returnValue === 'ok' ? (pedirTexto ? ta.value.trim() : true) : null), { once: true });
+    d.returnValue = ''; d.showModal(); (pedirTexto ? ta : $('#dlg-ok')).focus();
+  });
+}
 
 function vista() {
   const seg = new URLSearchParams(location.search).get('s');
   $('#v-seg').hidden = !seg; $('#v-entrada').hidden = !!seg || !!usuario; $('#v-app').hidden = !!seg || !usuario;
+  $('#tabbar').hidden = !!seg || !usuario; $('#user-chip').hidden = !!seg || !usuario;
   if (seg) return pintarSeguimiento(seg);
   if (!usuario) return;
+  const com = usuario.rol === 'comercio';
   $('#quien').textContent = usuario.alias;
-  $('#rol-txt').textContent = usuario.rol === 'comercio' ? '· Comercio' : '· Motomandado';
-  $('#f-nueva').hidden = usuario.rol !== 'comercio';
-  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  $('#rol-txt').textContent = com ? 'Comercio' : 'Motomandado';
+  $('#avatar').innerHTML = ico(com ? 'store' : 'moto');
+  $('#tab1-txt').textContent = com ? 'Mis entregas' : 'Entregas';
+  $('#f-nueva').hidden = !com;
+  document.querySelectorAll('.tabbar button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab));
   $('#t-trabajo').hidden = tab !== 'trabajo'; $('#t-registro').hidden = tab !== 'registro';
   pintarLista(); pintarRegistro();
 }
 
-function visibles() {
-  const ord = (a, b) => b.creado.localeCompare(a.creado);
-  if (usuario.rol === 'comercio') return sols.filter(s => s.comercio === usuario.alias).sort(ord);
-  // Motomandado: solicitudes libres + las suyas en curso o recientes
-  return sols.filter(s => s.estado === 'publicada' || s.moto === usuario.alias).sort(ord);
+function tarjeta(s) {
+  const com = usuario.rol === 'comercio';
+  const acc = acciones(s).map(([k, t, cls]) => `<button class="btn sm ${cls || ''}" data-acc="${k}" data-id="${s.id}">${t}</button>`).join('');
+  const link = `${location.origin}${location.pathname}?s=${s.id}`;
+  const abierta = !['entregada', 'cancelada'].includes(s.estado);
+  const pasos = [['Publicada', s.creado], ['Aceptada', s.aceptadoEn], ['Recogida', s.recogidoEn], ['Entregada', s.entregadoEn]];
+  return `<article class="sol st-${s.estado}">
+    <div class="sol-top"><span class="sid">#${esc(s.id)}</span><span class="chips">${s.demo ? '<span class="chip demo">DEMO</span>' : ''}<span class="chip ${s.estado}">${ESTADOS[s.estado]}</span></span></div>
+    <h3>${ico('pin')}${esc(s.zona)}</h3>
+    <p class="sol-meta"><span>${esc(s.ref)}</span><span>Tarifa <b>$${s.tarifa}</b></span><span>${com ? (s.moto ? `Lo lleva <b>${esc(s.moto)}</b>` : 'Sin motomandado aún') : `De <b>${esc(s.comercio)}</b>`}</span></p>
+    ${s.estado === 'publicada' ? `<div class="esperando">${ico('clock')}Publicada ${hace(s.creado)}</div>` : ''}
+    ${abierta ? `<div class="ready ${s.listoEn ? 'si' : 'no'}">${s.listoEn ? '✓ Pedido listo para recoger' : 'El pedido todavía no está listo'}</div>` : ''}
+    ${s.estado !== 'cancelada' ? `<ol class="steps">${pasos.map(([t, v]) => `<li class="${v ? 'done' : ''}">${t}${v ? `<time>${hora(v)}</time>` : ''}</li>`).join('')}</ol>` : ''}
+    ${s.aceptadoEn ? `<p class="muted">Asignada en ${min(s.creado, s.aceptadoEn)} min</p>` : ''}
+    ${s.incidencia ? `<div class="incid">Incidencia: ${esc(s.incidencia)}</div>` : ''}
+    ${acc ? `<div class="acc">${acc}</div>` : ''}
+    ${com && s.estado !== 'cancelada' ? `<div class="sol-foot"><a href="${link}" target="_blank" rel="noopener">${ico('link')}Seguimiento del cliente</a><button class="btn ghost sm" data-copiar="${link}">Copiar enlace</button></div>` : ''}
+  </article>`;
+}
+
+function grupo(titulo, lista, vacio) {
+  return `<div class="sec-h"><h2>${titulo}</h2><span class="count">${lista.length}</span></div>` +
+    (lista.length ? lista.map(tarjeta).join('') : `<div class="vacio">${ico('moto')}${vacio}</div>`);
 }
 
 function pintarLista() {
-  const l = visibles();
-  $('#lista-t').textContent = usuario.rol === 'comercio' ? 'Mis solicitudes' : 'Disponibles y mías';
-  $('#lista-n').textContent = l.length ? `${l.length} en total` : '';
-  if (!l.length) { $('#lista').innerHTML = `<div class="vacio">${usuario.rol === 'comercio' ? 'Aún no has publicado solicitudes.' : 'No hay solicitudes disponibles por ahora. Esta lista se actualiza sola.'}</div>`; return; }
-  $('#lista').innerHTML = l.map(s => {
-    const acc = acciones(s).map(([k, t, cls]) => `<button class="btn sm ${cls || ''}" data-acc="${k}" data-id="${s.id}">${t}</button>`).join('');
-    const link = `${location.origin}${location.pathname}?s=${s.id}`;
-    return `<article class="sol">
-      <div class="row"><b>${esc(s.zona)}</b><span>${s.demo ? '<span class="chip demo">DEMO</span> ' : ''}<span class="chip ${s.estado}">${ESTADOS[s.estado]}</span></span></div>
-      <div class="meta">${esc(s.ref)} · Tarifa $${s.tarifa} · ${esc(s.comercio)}${s.moto ? ' → ' + esc(s.moto) : ''}</div>
-      ${s.estado !== 'entregada' && s.estado !== 'cancelada' ? `<div class="${s.listoEn ? 'listo' : 'nolisto'}">${s.listoEn ? 'Pedido listo para recoger' : 'El pedido todavía no está listo'}</div>` : ''}
-      <div class="tl"><span>Creada ${hora(s.creado)}</span>${s.aceptadoEn ? `<span>Aceptada ${hora(s.aceptadoEn)} (${min(s.creado, s.aceptadoEn)} min)</span>` : ''}${s.recogidoEn ? `<span>Recogida ${hora(s.recogidoEn)}</span>` : ''}${s.entregadoEn ? `<span>Entregada ${hora(s.entregadoEn)}</span>` : ''}</div>
-      ${acc ? `<div class="acc">${acc}</div>` : ''}
-      ${usuario.rol === 'comercio' && s.estado !== 'cancelada' ? `<div class="meta">Seguimiento para el cliente: <a href="${link}" target="_blank" rel="noopener">${s.id}</a> <button class="btn ghost sm" data-copiar="${link}">Copiar enlace</button></div>` : ''}
-    </article>`;
-  }).join('');
+  const ord = (a, b) => b.creado.localeCompare(a.creado);
+  if (usuario.rol === 'comercio') {
+    const mias = sols.filter(s => s.comercio === usuario.alias).sort(ord);
+    const curso = mias.filter(s => !['entregada', 'cancelada'].includes(s.estado));
+    const cerr = mias.filter(s => ['entregada', 'cancelada'].includes(s.estado));
+    $('#lista').innerHTML = grupo('En curso', curso, 'No tienes entregas en curso. Publica una arriba.') + (cerr.length ? grupo('Terminadas', cerr, '') : '');
+  } else {
+    const disp = sols.filter(s => s.estado === 'publicada').sort(ord);
+    const mias = sols.filter(s => s.moto === usuario.alias && s.estado !== 'publicada').sort(ord);
+    $('#lista').innerHTML = grupo('Disponibles', disp, 'No hay entregas disponibles. Esta lista se actualiza sola.') + grupo('Mis entregas', mias, 'Aún no has tomado entregas.');
+  }
 }
 
 function acciones(s) {
   const a = [];
   if (usuario.rol === 'comercio') {
-    if (!s.listoEn && ['publicada', 'aceptada'].includes(s.estado)) a.push(['listo', 'Pedido listo', 'accent']);
-    if (s.estado === 'publicada') a.push(['cancelar', 'Cancelar']);
-    if (['aceptada', 'recogida'].includes(s.estado)) a.push(['incidencia', 'Reportar incidencia']);
+    if (!s.listoEn && ['publicada', 'aceptada'].includes(s.estado)) a.push(['listo', 'Pedido listo', 'primary']);
+    if (s.estado === 'publicada') a.push(['cancelar', 'Cancelar', 'ghost']);
+    if (['aceptada', 'recogida'].includes(s.estado)) a.push(['incidencia', 'Reportar incidencia', 'ghost']);
   } else {
     if (s.estado === 'publicada') a.push(['aceptar', 'Aceptar entrega', 'primary']);
-    if (s.estado === 'aceptada' && s.moto === usuario.alias) a.push(['recoger', 'Recogido']);
-    if (s.estado === 'recogida' && s.moto === usuario.alias) a.push(['entregar', 'Entregado', 'primary']);
-    if (['aceptada', 'recogida'].includes(s.estado) && s.moto === usuario.alias) a.push(['incidencia', 'Reportar incidencia']);
+    if (s.estado === 'aceptada' && s.moto === usuario.alias) a.push(['recoger', 'Ya lo recogí', 'dark']);
+    if (s.estado === 'recogida' && s.moto === usuario.alias) a.push(['entregar', 'Entregado', 'ok']);
+    if (['aceptada', 'recogida'].includes(s.estado) && s.moto === usuario.alias) a.push(['incidencia', 'Incidencia', 'ghost']);
   }
   return a;
 }
@@ -145,18 +175,19 @@ async function ejecutar(acc, id, btn) {
     entregar: [{ estado: 'entregada', entregadoEn: now }, 'entregada', s => s.estado !== 'recogida' ? 'Primero marca la solicitud como recogida.' : null],
     cancelar: [{ estado: 'cancelada', canceladoEn: now }, 'cancelada', s => s.estado !== 'publicada' ? 'Ya fue aceptada; repórtalo como incidencia.' : null],
   };
+  const msgs = { aceptar: 'Entrega aceptada. Ve por el pedido.', listo: 'Avisamos al motomandado que el pedido está listo.', recoger: 'Marcado como recogido.', entregar: '¡Entrega completada!', cancelar: 'Entrega cancelada.', incidencia: 'Incidencia registrada.' };
   try {
     btn.disabled = true;
     if (acc === 'incidencia') {
-      const nota = prompt('Describe brevemente la incidencia (sin datos personales):');
-      if (!nota || !nota.trim()) return;
-      await store.cambiar(id, { incidencia: nota.trim().slice(0, 120) }, 'incidencia', yo);
+      const nota = await dialogo({ titulo: 'Reportar incidencia', texto: 'Describe brevemente qué pasó. No escribas datos personales.', pedirTexto: true, ok: 'Guardar' });
+      if (!nota) return;
+      await store.cambiar(id, { incidencia: nota.slice(0, 120) }, 'incidencia', yo);
     } else {
-      if (acc === 'cancelar' && !confirm('¿Cancelar esta solicitud?')) return;
+      if (acc === 'cancelar' && !(await dialogo({ titulo: '¿Cancelar esta entrega?', texto: 'Los motomandados dejarán de verla. Queda guardada en el registro.', ok: 'Sí, cancelar' }))) return;
       const [cambios, evento, pre] = reglas[acc];
       await store.cambiar(id, cambios, evento, yo, pre);
     }
-    toast('Listo: ' + (EVENTOS[{ aceptar: 'aceptada', recoger: 'recogida', entregar: 'entregada', cancelar: 'cancelada' }[acc] || acc]));
+    toast(msgs[acc]);
   } catch (e) {
     toast(e.message || 'No se pudo guardar. Revisa tu conexión e inténtalo otra vez.', true);
   } finally { btn.disabled = false; }
@@ -164,17 +195,17 @@ async function ejecutar(acc, id, btn) {
 
 function pintarRegistro() {
   const ult = [...evs].sort((a, b) => b.ts.localeCompare(a.ts)).slice(0, 200);
-  $('#ev').innerHTML = ult.length ? ult.map(e => `<tr><td>${fechaHora(e.ts)}</td><td>${esc(e.solicitud)}</td><td>${EVENTOS[e.evento] || esc(e.evento)}${e.demo ? ' (demo)' : ''}</td><td>${esc(e.alias)}</td></tr>`).join('') : '<tr><td colspan="4" class="meta">Sin eventos todavía.</td></tr>';
+  $('#ev').innerHTML = ult.length ? ult.map(e => `<tr><td>${fechaHora(e.ts)}</td><td>${esc(e.solicitud)}</td><td>${EVENTOS[e.evento] || esc(e.evento)}${e.demo ? ' · demo' : ''}</td><td>${esc(e.alias)}</td></tr>`).join('') : '<tr><td colspan="4" class="muted">Sin eventos todavía.</td></tr>';
 }
 
 function pintarSeguimiento(id) {
   const s = sols.find(x => x.id === id);
-  if (!s) { $('#seg').innerHTML = `<p class="meta">Buscando la solicitud <b>${esc(id)}</b>… Si no aparece, revisa que el enlace esté completo.</p>`; return; }
-  const pasos = [['Solicitud recibida', s.creado], ['Motomandado asignado', s.aceptadoEn], ['Pedido recogido', s.recogidoEn], ['Entregado', s.entregadoEn]];
-  $('#seg').innerHTML = `<p class="meta">Solicitud ${esc(s.id)} · ${esc(s.zona)}${s.demo ? ' · DEMO' : ''}</p>
-    ${s.estado === 'cancelada' ? '<p class="chip cancelada">Solicitud cancelada por el comercio</p>' : ''}
-    <ol class="pasos">${pasos.map(([t, v]) => `<li class="${v ? 'hecho' : ''}">${t}${v ? ' · ' + hora(v) : ''}</li>`).join('')}</ol>
-    <p class="meta">Esta página se actualiza sola. No muestra datos personales.</p>`;
+  if (!s) { $('#seg').innerHTML = `<div class="track"><p class="kicker">Seguimiento</p><h1>Buscando tu entrega…</h1><p>Si no aparece en unos segundos, revisa que el enlace esté completo.</p></div>`; return; }
+  const titulos = { publicada: 'Buscando motomandado', aceptada: 'Tu pedido ya tiene motomandado', recogida: 'Tu pedido va en camino', entregada: 'Pedido entregado', cancelada: 'Entrega cancelada' };
+  const pasos = [['Entrega solicitada por el comercio', s.creado], ['Motomandado asignado', s.aceptadoEn], ['Pedido recogido', s.recogidoEn], ['Entregado', s.entregadoEn]];
+  $('#seg').innerHTML = `<div class="track"><p class="kicker">Seguimiento · ${esc(s.zona)}${s.demo ? ' · DEMO' : ''}</p><h1>${titulos[s.estado]}</h1><p>Entrega #${esc(s.id)}</p></div>
+    <div class="card"><ol class="pasos">${pasos.map(([t, v]) => `<li class="${v ? 'hecho' : ''}"><span>${t}</span>${v ? `<time>${hora(v)}</time>` : '<span></span>'}</li>`).join('')}</ol>
+    <p class="muted">Esta página se actualiza sola y no muestra datos personales.</p></div>`;
 }
 
 // ---------- CSV ----------
@@ -207,12 +238,18 @@ $('#f-entrada').addEventListener('submit', e => {
   if (!validar(f, { alias: v => v.length < 3 ? 'Escribe un alias de al menos 3 caracteres.' : sinTel(v) })) return;
   usuario = { rol: f.elements.rol.value, alias: f.elements.alias.value.trim().toUpperCase() };
   try { sessionStorage.setItem('motomandados_usuario', JSON.stringify(usuario)); } catch {}
-  tab = 'trabajo'; vista();
+  tab = 'trabajo'; vista(); scrollTo(0, 0);
 });
 $('#salir').addEventListener('click', () => { usuario = null; try { sessionStorage.removeItem('motomandados_usuario'); } catch {} vista(); });
-document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; vista(); }));
+document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; vista(); scrollTo(0, 0); }));
 
-$('#f-nueva').addEventListener('submit', async e => {
+// Tarifas rápidas
+const fn = $('#f-nueva');
+const marcarTarifa = () => fn.querySelectorAll('.quick button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === fn.elements.tarifa.value));
+fn.querySelector('.quick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; fn.elements.tarifa.value = b.dataset.t; marcarTarifa(); });
+fn.elements.tarifa.addEventListener('input', marcarTarifa); marcarTarifa();
+
+fn.addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target;
   const ok = validar(f, {
@@ -223,8 +260,8 @@ $('#f-nueva').addEventListener('submit', async e => {
   if (!ok) return;
   const now = new Date().toISOString();
   const s = { id: nuevoId(), comercio: usuario.alias, zona: f.elements.zona.value.trim(), ref: f.elements.ref.value.trim(), tarifa: Number(f.elements.tarifa.value), estado: 'publicada', creado: now, listoEn: f.elements.listo.value === 'si' ? now : null, demo: esDemo(usuario.alias), version: VERSION };
-  const btn = f.querySelector('button'); btn.disabled = true;
-  try { await store.crear(s); f.reset(); f.elements.tarifa.value = 40; toast('Solicitud publicada. Los motomandados ya la ven.'); }
+  const btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+  try { await store.crear(s); f.reset(); f.elements.tarifa.value = 40; marcarTarifa(); toast('Entrega publicada. Los motomandados ya la ven.'); }
   catch (err) { toast('No se pudo publicar: ' + err.message, true); }
   finally { btn.disabled = false; }
 });
@@ -232,7 +269,7 @@ $('#f-nueva').addEventListener('submit', async e => {
 $('#lista').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.copiar) { navigator.clipboard?.writeText(b.dataset.copiar).then(() => toast('Enlace copiado'), () => toast(b.dataset.copiar)); return; }
-  ejecutar(b.dataset.acc, b.dataset.id, b);
+  if (b.dataset.acc) ejecutar(b.dataset.acc, b.dataset.id, b);
 });
 $('#csv-sol').addEventListener('click', () => csv(`solicitudes_${new Date().toISOString().slice(0, 10)}.csv`, sols.map(filaSol)));
 $('#csv-ev').addEventListener('click', () => csv(`eventos_${new Date().toISOString().slice(0, 10)}.csv`, evs));
@@ -240,14 +277,16 @@ $('#csv-ev').addEventListener('click', () => csv(`eventos_${new Date().toISOStri
 // ---------- Arranque ----------
 (async () => {
   $('#ver').textContent = 'PMV ' + VERSION;
+  document.querySelectorAll('.ver-n').forEach(el => el.textContent = VERSION.slice(1));
   try {
     store = CONFIG && CONFIG.apiKey ? await new FirebaseStore().init(CONFIG) : new LocalStore();
   } catch (e) {
     store = new LocalStore(); toast('No se pudo conectar con la base de datos; se usa el modo local.', true);
   }
   const m = $('#modo');
-  if (store.modo === 'local') { m.className = 'modo local'; m.textContent = 'Modo local: los datos se guardan solo en este navegador. Úsalo para ensayar en dos pestañas.'; }
-  else { m.className = 'modo'; m.textContent = 'Conectado: los datos se comparten entre todos los teléfonos en tiempo real.'; }
+  if (store.modo === 'local') { m.className = 'modo local'; m.textContent = 'Modo local: los datos solo se guardan en este navegador'; }
+  else { m.className = 'modo'; m.textContent = 'En línea · los cambios se ven en todos los teléfonos'; }
   store.subscribe((s, e) => { sols = s; evs = e; vista(); });
   vista();
+  setInterval(() => { if (usuario && tab === 'trabajo' && !document.querySelector('dialog[open]')) pintarLista(); }, 30000);
 })();

@@ -1,4 +1,4 @@
-# Motomandados Huejutla · PMV v1.0
+# Motomandados Huejutla · PMV v1.1
 
 PMV de una sola función para coordinar entregas entre pequeños comercios y motomandados de Huejutla de Reyes, Hidalgo.
 Proyecto de fin de mes 3 de Integradora (UTHH), Grupo A, Bina 04: Diana Laura Hernández Martínez y Brayan Lara Barrios.

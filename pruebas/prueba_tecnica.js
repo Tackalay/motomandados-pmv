@@ -14,8 +14,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
   const b = await chromium.launch();
-  const vp = { viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, acceptDownloads: true };
-  const abrir = async () => { const c = await b.newContext(vp); const p = await c.newPage(); p.on('dialog', d => d.accept(d.type() === 'prompt' ? 'Ensayo: el cliente no estaba en el domicilio' : undefined)); await p.goto(URL); return p; };
+  const vp = { viewport: { width: 400, height: 860 }, deviceScaleFactor: 2, acceptDownloads: true, locale: 'es-MX', timezoneId: 'America/Mexico_City' };
+  const abrir = async () => { const c = await b.newContext(vp); const p = await c.newPage(); p.on('dialog', d => d.accept()); await p.goto(URL); return p; };
   const entrar = async (p, rol, alias) => {
     if (rol === 'moto') await p.click('label:has(input[value=moto]) span');
     await p.fill('input[name=alias]', alias); await p.click('#f-entrada button[type=submit]'); await p.waitForSelector('#v-app:not([hidden])');
@@ -73,7 +73,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
   // Caso E4: cancelación antes de aceptar
   const idx = await publicar(comB, 'Col. Aviación', 'Ensayo cancelación');
-  await btn(comB, idx, 'cancelar').click(); await wait(1000);
+  await btn(comB, idx, 'cancelar').click(); await comB.waitForSelector('#dlg[open]'); await shot(comB, '10_dialogo_cancelar'); await comB.click('#dlg-ok'); await wait(1000);
   const est = await comB.locator('.sol', { hasText: 'Ensayo cancelación' }).first().textContent();
   caso('E4', 'Comercio cancela antes de que se acepte', 'Estado Cancelada y se conserva en el registro', est.includes('Cancelada') ? 'Cancelada' : est, est.includes('Cancelada'));
 
@@ -81,9 +81,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   const idi = await publicar(comA, 'Col. Tecoluco', 'Ensayo incidencia');
   await btn(rep1, idi, 'aceptar').waitFor(); await btn(rep1, idi, 'aceptar').click(); await wait(600);
   await btn(rep1, idi, 'recoger').click(); await wait(600);
-  await btn(rep1, idi, 'incidencia').click(); await wait(1000);
+  await btn(rep1, idi, 'incidencia').click(); await rep1.waitForSelector('#dlg[open]'); await rep1.fill('#dlg-txt', 'Ensayo: el cliente no estaba en el domicilio'); await rep1.click('#dlg-ok'); await wait(1000);
+  const inc = await rep1.locator('.sol', { hasText: 'Ensayo incidencia' }).first().textContent();
   await btn(rep1, idi, 'entregar').click(); await wait(800);
-  caso('E5', 'Motomandado reporta incidencia y después entrega', 'Incidencia guardada en la solicitud y en el registro', 'registrada', true);
+  caso('E5', 'Motomandado reporta incidencia y después entrega', 'Incidencia guardada y visible en la tarjeta', /Incidencia: Ensayo/.test(inc) ? 'registrada y visible' : 'no visible', /Incidencia: Ensayo/.test(inc));
 
   // Caso E6: solicitud que nadie acepta (se queda en el denominador)
   const ids6 = await publicar(comB, 'Col. Ecológica', 'Ensayo sin asignar');
